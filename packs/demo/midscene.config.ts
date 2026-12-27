@@ -1,5 +1,6 @@
 // The demo pack: the smallest project the engine can load. It opens the site's testUrl and checks the page without a model.
-// Copy this directory, point MSQA_PACK at the copy and add your own cases and Nodes.
+// Copy this directory anywhere, add a package.json with "type": "module", point MSQA_PACK at the copy and add your own cases
+// and Nodes. The engine's code comes only from 'testpigeon2/sdk'.
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
@@ -9,11 +10,7 @@ import { defineFileSetup, defineProjectSetup, defineTestProject } from '@midscen
 import { createMidsceneNodes } from '@midscene/test/midscene';
 import { PlaywrightAgent } from '@midscene/web/playwright/agent';
 import { type Browser, type BrowserContext, type BrowserContextOptions, chromium, type Page } from 'playwright';
-import { TRIAGE } from '../../console/models.ts';
-import { site } from '../../console/site.ts';
-import { guardLoading, monitorPage } from '../../nodes/load-policy.ts';
-import { OPUS, opusClient } from '../../nodes/opus-client.ts';
-import { captureTriage } from '../../nodes/triage-capture.ts';
+import { captureTriage, guardLoading, monitorPage, OPUS, opusClient, site, TRIAGE } from 'testpigeon2/sdk';
 import { appEnv, appNodes } from './nodes/app.ts';
 
 interface ProjectContext {

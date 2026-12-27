@@ -46,7 +46,25 @@ Scenarios live in a pack, separate from the engine. The standalone demo pack is 
 - `nodes/`, optional pack-specific steps and their tests.
 - `areas.json` and `categories.json`, optional grouping in the console.
 
-Point `MSQA_PACK` at another directory to use your own pack. Pack code runs as the current user, so load only packs you trust. A `.env` file in the pack or at the repository root stops runs.
+Point `MSQA_PACK` at another directory to use your own pack; it may be anywhere on disk. Outside this checkout, add a `package.json` with `"type": "module"`. The pack needs no symlink and no `node_modules` of its own:
+
+- `testpigeon2/sdk` ([sdk.ts](sdk.ts)) is the only engine code a pack may import. It gives the site, the loading guard, the model helpers and the `Run` type.
+- `@midscene/test`, `@midscene/web`, `playwright`, `dotenv`, `effect`, `yaml` and `zod`, with their subpaths, come from this checkout unless the pack finds its own copy first.
+
+```ts
+import { defineNode, z } from '@midscene/test';
+import { guardLoading, site } from 'testpigeon2/sdk';
+```
+
+```sh
+MSQA_PACK=/path/to/my-pack pnpm validate    # its cases, offline
+MSQA_PACK=/path/to/my-pack pnpm test:pack   # its unit tests: *.test.ts, *.test.mjs, also in nodes/
+MSQA_PACK=/path/to/my-pack pnpm console
+```
+
+[console/pack-loader.ts](console/pack-loader.ts) resolves these names. The console, its runs and the `pnpm` scripts load it by themselves. To start another program on a pack, set `MSQA_PACK` and pass `--import <checkout>/console/pack-loader.ts` to `node` or `tsx`. `import.meta.resolve('testpigeon2/sdk')` gives the file URL of `sdk.ts`; in a pack loaded by Midscene, the URL also carries a `?tsx-namespace=` query.
+
+Pack code runs as the current user, so load only packs you trust. A `.env` file in the pack or at the repository root stops runs.
 
 ## Stages
 
@@ -77,7 +95,7 @@ The gate checks both binaries and the revision by digest.
 ## Checks
 
 ```sh
-pnpm check          # lint, types, case validation, offline tests
+pnpm check          # lint, types, case validation, the demo pack's unit tests, offline tests
 rattle/run gate     # proofs, native tests, mutations, oracle, install
 git diff --check
 ```
