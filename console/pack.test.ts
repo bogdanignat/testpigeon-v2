@@ -63,6 +63,11 @@ test('the engine imports no pack file by path: what it needs comes through loadP
 const CASE = 'cases/ext-case.yaml';
 const EXTERNAL = {
   'package.json': '{ "type": "module" }\n',
+  'tsconfig.json': JSON.stringify({
+    compilerOptions: {
+      paths: { 'testpigeon2/sdk': [join(ROOT, 'sdk.ts')] },
+    },
+  }),
   'areas.json': JSON.stringify({ [CASE]: 'ext/page/check' }),
   [CASE]: 'cases:\n  - name: External case\n    steps:\n      - ext.custom: { text: "hello ${qaId}" }\n      - javascript: "document.title"\n',
   'nodes/custom.ts': `import { defineNode, z } from '@midscene/test';
@@ -86,12 +91,16 @@ export const customNode = defineNode<{ text: string }, never, { page: Page }>({
   'nodes/custom.test.ts': `import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
+import { PlaywrightAgent } from '@midscene/web/playwright/agent';
 import dotenv from 'dotenv';
 import * as Schema from 'effect/Schema';
+import { chromium } from 'playwright';
 import { parse } from 'yaml';
 import { customNode, sdk, sdkUrl } from './custom.ts';
 
 test('the pack tests its own Node', async () => {
+  assert.equal(typeof chromium.launch, 'function');
+  assert.equal(typeof PlaywrightAgent, 'function');
   assert.equal(customNode.name, 'ext.custom');
   assert.equal(customNode.inputSchema?.safeParse({ text: '' }).success, false);
   assert.deepEqual([parse('a: 1'), dotenv.parse('A=1'), Schema.decodeUnknownSync(Schema.Number)(1)], [{ a: 1 }, { A: '1' }, 1]);

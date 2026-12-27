@@ -8,7 +8,7 @@
   },
   "scripts": {
     "test": "MIDSCENE_RUN_DIR=\"${MIDSCENE_RUN_DIR:-$PWD/midscene_run}\" MSQA_PACK=\"$(cd \"${MSQA_PACK:-packs/demo}\" && pwd)\" sh -ec 'engine=$PWD; cd \"${MSQA_PACK:?}\"; exec node --import \"$engine/console/pack-loader.ts\" \"$engine/node_modules/@midscene/test/bin/midscene-test\" \"$@\"' --",
-    "test:pack": "MSQA_PACK=\"$(cd \"${MSQA_PACK:-packs/demo}\" && pwd)\" sh -ec 'engine=$PWD; cd \"${MSQA_PACK:?}\"; exec tsx --import \"$engine/console/pack-loader.ts\" --test \"{,nodes/}*.test.{ts,mjs}\"'",
+    "test:pack": "MSQA_PACK=\"$(cd \"${MSQA_PACK:-packs/demo}\" && pwd)\" sh -ec 'engine=$PWD; cd \"${MSQA_PACK:?}\"; exec tsx --tsconfig \"$engine/tsconfig.json\" --import \"$engine/console/pack-loader.ts\" --test \"{,nodes/}*.test.{ts,mjs}\"'",
     "nodes": "node --import ./console/pack-loader.ts node_modules/@midscene/test/bin/midscene-test nodes --config \"${MSQA_PACK:-packs/demo}/midscene.config.ts\"",
     "typecheck": "tsc --noEmit",
     "validate": "tsx scripts/validate-cases.ts",
