@@ -3,7 +3,7 @@
 import { stat } from 'node:fs/promises';
 import { defineNode, type NodeDefinition, z } from '@midscene/test';
 import type { Page } from 'playwright';
-import { site } from '../../../console/site.ts';
+import { site } from 'testpigeon2/sdk';
 
 const TIMEOUT = 10_000;
 
