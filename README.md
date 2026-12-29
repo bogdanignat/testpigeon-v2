@@ -46,9 +46,31 @@ Scenarios live in a pack, separate from the engine. The standalone demo pack is 
 - `nodes/`, optional pack-specific steps and their tests.
 - `areas.json` and `categories.json`, optional grouping in the console.
 
+A pack may also export `localTests` from `midscene.config.ts`: scenarios written in TypeScript, listed as `cases/local/<slug>.ts` and run with Playwright on the local target, without a model.
+
+```ts
+import type { PackLocalCase } from 'testpigeon2/sdk';
+
+export const localTests: PackLocalCase[] = [{
+  slug: 'welcome',
+  title: 'The welcome page greets the visitor',
+  tags: ['zona:Local', 'grup:Pages'], // optional
+  timeoutMs: 60_000, // optional, 1000 to 300000, default 120000
+  revision: '1', // optional, change it when code that run calls changes
+  async run(page, step) {
+    await step('The greeting is shown', async () => {
+      await page.setContent('<h1>Welcome</h1>');
+      await page.getByRole('heading', { name: 'Welcome' }).waitFor();
+    });
+  },
+}];
+```
+
+Each run is a separate process with its own browser. It passes only with at least one step, every step passed, a screenshot of each and the film. The console reads the pack once, so restart it after changing a local case.
+
 Point `MSQA_PACK` at another directory to use your own pack; it may be anywhere on disk. Outside this checkout, add a `package.json` with `"type": "module"`. The pack needs no symlink and no `node_modules` of its own:
 
-- `testpigeon2/sdk` ([sdk.ts](sdk.ts)) is the only engine code a pack may import. It gives the site, the loading guard, the model helpers and the `Run` type.
+- `testpigeon2/sdk` ([sdk.ts](sdk.ts)) is the only engine code a pack may import. It gives the site, the loading guard, the model helpers and the `Run`, `LocalStep` and `PackLocalCase` types.
 - `@midscene/test`, `@midscene/web`, `playwright`, `dotenv`, `effect`, `yaml` and `zod`, with their subpaths, come from this checkout unless the pack finds its own copy first.
 
 ```ts
