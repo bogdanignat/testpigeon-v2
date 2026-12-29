@@ -9,5 +9,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["nodes/**/*.ts", "scripts/**/*.ts", "console/**/*.ts", "packs/**/*.ts"]
+  "include": ["sdk.ts", "nodes/**/*.ts", "scripts/**/*.ts", "console/**/*.ts", "packs/**/*.ts"]
 }
