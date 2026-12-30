@@ -34,6 +34,7 @@ const OPS = {
 import { readResult, redact } from './result.ts';
 import { readStageProof } from './stage-proof.ts';
 import type { Run } from './store.ts';
+import { UnsweptError } from './unswept-error.ts';
 
 // The pack says which run a ported case may start, and starts and stops the probe instances.
 const { checkPort, isCatalogueEval, isPorted, prepare, release, targets } = await loadPack();
@@ -182,13 +183,6 @@ async function sweep(pgid: number, tmp: string): Promise<boolean> {
     if (step.tag !== 'Kill') return step.tag === 'Clean';
     for (const pid of step.value) kill(pid, 'SIGKILL');
     await sleep(limits().sweep_ms);
-  }
-}
-
-/** The child has ended, but nobody could tell what it left running, so its target stays blocked. */
-export class UnsweptError extends Error {
-  constructor(cause: unknown) {
-    super(`the processes of this run may still be alive: ${message(cause)}`, { cause });
   }
 }
 
