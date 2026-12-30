@@ -71,6 +71,15 @@ if (kind === 'fake-image') { shot('step-1', 'not an image'); report([passed]); }
 if (kind === 'no-steps') report([]);
 if (kind === 'linked-report') { writeFileSync(join(tmp, 'other.json'), '{"steps":[],"done":true}'); symlinkSync(join(tmp, 'other.json'), join(tmp, 'steps.json')); }
 `);
+
+// This file loads local-cases.ts first, the console catalog.ts: an import cycle shows only in the order of the console.
+test('the console loads a pack that declares local cases', () => {
+  const load = 'const { localCases } = (await import("./console/catalog.ts"), await import("./console/local-cases.ts")); console.log(localCases().length)';
+  const env = { HOME: home, PATH: process.env.PATH ?? '', MSQA_PACK: pack, MSQA_OFFLINE: '1' };
+  const out = execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '--eval', load], { cwd: ROOT, env, encoding: 'utf8' });
+  assert.equal(out.trim(), String(SLUGS.length));
+});
+
 const worker = io.worker;
 const useStub = (t: TestContext) => {
   io.worker = stub;

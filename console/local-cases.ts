@@ -12,8 +12,9 @@ import { localMedia } from './local-media.ts';
 import { loadPack, PACK, type PackLocalCase } from './pack.ts';
 import { askIsLocalCasePath, askLocalCaseVerdict, askValidateLocalCase } from './rattle-local.ts';
 import { redact } from './result.ts';
-import { UnsweptError, type ChildOutcome, type runChild } from './runner.ts';
+import type { ChildOutcome, runChild } from './runner.ts';
 import type { Run } from './store.ts';
+import { UnsweptError } from './unswept-error.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 // Tests replace the worker with one that starts no browser.
