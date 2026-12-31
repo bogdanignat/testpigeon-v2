@@ -205,7 +205,7 @@ export const askModels = (inputs: readonly { id: string; claude: boolean }[]) =>
 
 export type Offer = {
   path: string;
-  /** claude: agent-run routes it to the Claude runner; routed: to any runner. */
+  /** claude: models.json routes it to the Claude runner; routed: to any runner. */
   models: readonly { id: string; claude: boolean; routed: boolean }[];
   /** The settings model and the case's own. */
   global?: string;
@@ -250,7 +250,7 @@ export type ProofQuestion = {
   expected: { model: string; hash: string };
   /** The model the Midscene summary names. */
   summary?: string;
-  /** The screenshot and the agent-run log now on disk; absent when they cannot be used. */
+  /** The screenshot and the run log now on disk; absent when they cannot be used. */
   capture?: { mode: string; digest?: string };
   log?: string;
 };

@@ -1,5 +1,5 @@
 // What runner.ts and the nodes put in a request of the generated operations, and read back from a reply: texts as bytes or as
-// UTF-16 units, host variables by name, the agent-run route of a model. It decides nothing. A value that does not fit throws,
+// UTF-16 units, host variables by name, the CLI runner route of a model. It decides nothing. A value that does not fit throws,
 // and no error here quotes it.
 import { operations, type HostVar, type Limits, type Route } from '../rattle/rules/08-supervise/supervise_wire/ts/codec.ts';
 import { reviewerRunner } from './models.ts';

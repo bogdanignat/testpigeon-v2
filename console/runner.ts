@@ -53,14 +53,14 @@ const LITELLM_KEY_FILE = keyPath;
 const ENDPOINTS = { Gateway: site.litellm, Nowhere: 'http://127.0.0.1:0/v1' };
 const FAMILIES = { Gpt: 'gpt-5', Glm: 'glm-v' };
 
-// The one Claude model a native case may run with, and only at stage large: through agent-run, proved by haiku.jsonl.
+// The one Claude model a native case may run with, and only at stage large: through the direct Claude CLI runner, proved by haiku.jsonl.
 const STAGE_CLAUDE = 'claude-opus-5-5';
 /** A native case, cases/<slug>.yaml, as opposed to cases/e2e/ and cases/eval/. */
 export const isNativeCase = (casePath: string) => /^cases\/[^/]+\.ya?ml$/.test(casePath);
 
 const unknownModel = (model: string | undefined) => new Error(`unknown model ${model}`);
 // Requested model id to its Midscene family, endpoint and key; any other id is refused, never replaced. Claude answers only
-// the checks of cases/e2e/ and cases/eval/ through agent-run (nodes/haiku.ts), never Midscene itself.
+// the checks of cases/e2e/ and cases/eval/ through the direct Claude CLI runner (nodes/haiku.ts), never Midscene itself.
 function modelSpec(model: string): ModelSpec {
   const spec = callOp(OPS.model_spec, { id: text(model), route: routeOf(model) });
   if (!spec) throw unknownModel(model);
@@ -269,7 +269,7 @@ export async function runChild(
   }
 }
 
-// One check of the custom nodes, as nodes/haiku.ts logs it in runDir/haiku.jsonl: a Claude Code run through agent-run,
+// One check of the custom nodes, as nodes/haiku.ts logs it in runDir/haiku.jsonl: a direct Claude Code run,
 // or one LiteLLM chat completion with the id the gateway gave it. Other fields are ignored. The rule says what a line proves.
 const decodeCheckRun = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ runner: Schema.String, run_id: Schema.String, model: Schema.String })));
 function checkRun(line: string): CheckRun | null {
@@ -295,7 +295,7 @@ export function actualModel(casePath: string, model: string | undefined, runDir:
   return actual.tag === 'Used' ? textOf(actual.value) : undefined;
 }
 
-/** For child.ts: a Claude stage run answers only through agent-run, so runDir/haiku.jsonl, a regular file, must hold a claude
+/** For child.ts: a Claude stage run answers only through the direct Claude CLI runner, so runDir/haiku.jsonl, a regular file, must hold a claude
  * run of exactly `model` with its own run_id for each of `calls` calls (at least one), and no other line. */
 export function checkClaudeRuns(runDir: string, model: string, calls: number): void {
   const lines = runLog(runDir)?.filter(Boolean).map(checkRun);
@@ -305,7 +305,7 @@ export function checkClaudeRuns(runDir: string, model: string, calls: number): v
     Missing: 'haiku.jsonl missing',
     Unproved: 'haiku.jsonl has a line that proves no run',
     OtherModel: `haiku.jsonl names another model than ${model}`,
-    TooFew: `haiku.jsonl has ${runs.tag === 'TooFew' ? runs.value : 0} agent-run runs of ${model} for ${calls} calls`,
+    TooFew: `haiku.jsonl has ${runs.tag === 'TooFew' ? runs.value : 0} Claude runs of ${model} for ${calls} calls`,
   }[runs.tag]);
 }
 
@@ -316,9 +316,9 @@ const STAGE_REFUSALS: Record<Refusal, readonly [code: string, words: string]> = 
   CaptureError: ['capture-error', 'the final screenshot is missing or invalid'],
   ModelRefused: ['model-refused', 'the model refused the run'],
   WrongModel: ['wrong-model', 'a call or run was not on the requested model'],
-  MissingProof: ['missing-proof', 'haiku.jsonl lacks an agent-run run of the model for each call'],
+  MissingProof: ['missing-proof', 'haiku.jsonl lacks a Claude run of the model for each call'],
   NoAnswer: ['no-answer', 'the model gave no answer in time'],
-  AgentRunFailed: ['agent-run-failed', 'agent-run failed or ended without a reply'],
+  AgentRunFailed: ['agent-run-failed', 'the model runner failed or ended without a reply'],
   InvalidReply: ['invalid-reply', 'the model reply was invalid'],
   LitellmFailed: ['litellm-failed', 'the LiteLLM call failed'],
   StepMismatch: ['step-mismatch', 'the observed steps do not match the plan'],
@@ -402,8 +402,8 @@ export async function execute(run: Run, dir: string, signal: AbortSignal): Promi
     if (playwright && (run.model !== undefined || run.verifyDb !== true || run.target !== site.testUrl))
       throw new Error(`playwright runs need no model, verifyDb true and target ${site.testUrl}`);
     const spec = playwright ? undefined : modelSpec(model);
-    // Browser cases: LiteLLM only, even for a Haiku agent-run does not route; Opus 5.5 too at stage large, its calls through
-    // agent-run (child.ts). cases/e2e/: also Claude. cases/eval/: Haiku only.
+    // Browser cases: LiteLLM only, even for a Haiku models.json does not route; Opus 5.5 too at stage large, its calls through
+    // the direct Claude CLI runner (child.ts). cases/e2e/: also Claude. cases/eval/: Haiku only.
     const stageClaude = model === STAGE_CLAUDE && run.stage === 'large' && isNativeCase(run.casePath);
     const triage = model === TRIAGE && run.stage === 'large' && isNativeCase(run.casePath);
     if (spec && !stageClaude && !triage && ((!isPorted(run.casePath) && spec.endpoint !== 'Gateway') || !eligibleModels(run.casePath, [model]).length))

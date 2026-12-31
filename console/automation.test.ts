@@ -19,7 +19,7 @@ const native = 'cases/example.yaml';
 const ported = 'cases/e2e/catalog/t002.yaml';
 const evaluation = 'cases/eval/a.yaml';
 const haiku = 'claude-haiku-5-5';
-// A second LiteLLM model: native cases never run with agent-run models such as Haiku.
+// A second LiteLLM model: native cases never run with Claude CLI models such as Haiku.
 const glm = 'sub/glm-5.3-flash';
 const visual = 'cases/visual.yaml';
 const astra = 'sub/gpt-6-astra';

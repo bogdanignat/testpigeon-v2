@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -13,7 +13,7 @@ const E2E = 'cases/e2e/login.yaml';
 const EVAL = 'cases/eval/catalogue.yaml';
 const OFFERED = ['sub/glm-5.3-flash', 'sub/gpt-5.6-luna', 'fable', 'claude-haiku-5-5'];
 
-test('offline reviewers are the Claude and Codex fixtures, each with its agent-run runner', () => {
+test('offline reviewers are the Claude and Codex fixtures, each with its CLI runner', () => {
   for (const id of ['fable', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']) assert.equal(reviewerRunner(id), 'claude', id);
   for (const id of ['gpt-6-astra', 'gpt-5.6-sol']) assert.equal(reviewerRunner(id), 'codex', id);
   assert.ok(REVIEW_MODELS.every(isReviewModel));
@@ -55,7 +55,7 @@ test('discoverModels offline returns fixtures without the network: LiteLLM, then
   assert.ok(models.every((id) => isLiteModel(id) || reviewerRunner(id) === 'claude'), 'no Codex model runs a browser case');
 });
 
-test('eval takes Haiku, e2e Claude or LiteLLM, other cases anything but agent-run models', () => {
+test('eval takes Haiku, e2e Claude or LiteLLM, other cases anything but Claude/Codex CLI models', () => {
   assert.deepEqual(eligibleModels(EVAL, OFFERED), ['claude-haiku-5-5']);
   assert.deepEqual(eligibleModels(E2E, [...OFFERED, 'gpt-6-astra', 'model-1']), OFFERED);
   assert.deepEqual(eligibleModels(NATIVE, [...OFFERED, 'model-1']), ['sub/glm-5.3-flash', 'sub/gpt-5.6-luna', 'model-1']);
@@ -102,18 +102,27 @@ test('executionModel never offers Haiku to e2e when Haiku is absent; eval stays 
   assert.equal(executionModel(EVAL, ['fable']), 'claude-haiku-5-5');
 });
 
-test('readRoutes keeps safe Claude and Codex ids that the runner also allows', (t) => {
+test('readRoutes keeps safe Claude and Codex ids from models.json and fails closed on missing or invalid config', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'msqa-models-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  mkdirSync(join(dir, 'runners'));
-  writeFileSync(join(dir, 'models.yaml'), [
-    'version: 1', 'sets: { code: [{ runner: claude, model: fable }] }', 'route:',
-    '  fable: claude', '  claude-opus-5-5: claude', '  "gpt-6-astra": codex', '  "gpt-5.6-terra": codex',
-    '  "sub/glm-5.3-flash": pi', '  "Bad Id": claude', '  claude-mythos-9: claude',
-  ].join('\n'));
-  writeFileSync(join(dir, 'runners/claude.yaml'), 'runner: claude\nmodels:\n  allow: [fable, claude-opus-5-5, "Bad Id"]\n');
-  writeFileSync(join(dir, 'runners/codex.yaml'), 'runner: codex\nmodels:\n  allow: [gpt-6-astra]\n');
+  assert.deepEqual([...readRoutes(dir)], [], 'a missing models.json allows nothing');
+  writeFileSync(join(dir, 'models.json'), JSON.stringify({
+    routes: {
+      fable: 'claude',
+      'claude-opus-5-5': 'claude',
+      'gpt-6-astra': 'codex',
+      'Bad Id': 'claude',
+      'sub/glm-5.3-flash': 'claude',
+    },
+  }));
   assert.deepEqual([...readRoutes(dir)], [['fable', 'claude'], ['claude-opus-5-5', 'claude'], ['gpt-6-astra', 'codex']]);
-  rmSync(join(dir, 'runners/codex.yaml'));
-  assert.deepEqual([...readRoutes(dir).keys()], ['fable', 'claude-opus-5-5'], 'a missing runner file allows nothing');
+  // Invalid runner or malformed JSON throws instead of falling back.
+  writeFileSync(join(dir, 'models.json'), JSON.stringify({ routes: { fable: 'other' } }));
+  assert.throws(() => readRoutes(dir));
+  writeFileSync(join(dir, 'models.json'), '{bad json');
+  assert.throws(() => readRoutes(dir));
+  // The repository example config parses cleanly.
+  const example = new URL('../models.example.json', import.meta.url);
+  writeFileSync(join(dir, 'models.json'), readFileSync(example, 'utf8'));
+  assert.ok(readRoutes(dir).get('claude-opus-5-5') === 'claude' && readRoutes(dir).get('gpt-6-astra') === 'codex');
 });

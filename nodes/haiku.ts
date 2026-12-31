@@ -1,35 +1,34 @@
-// Claude Haiku 5.5 as a QA model, through agent-run v2 and the midscene-haiku agent (nodes/midscene-haiku.yaml).
+// Claude QA models and Codex reviewers, driven directly through TestPigeon 2's Effect CLI runner (nodes/model-runner.ts).
 // haiku() answers one OpenAI chat completion request with one assistant message; checkScreen() asks it whether the page shows a fatal error.
-// Each call gets a private 0700 directory: an AGENT_RUN_CONFIG_DIR linking machine.yaml, models.yaml, runners and defaults.yaml of
-// ~/.config/agent-run2 plus this one agent, and the request with its images as local files. Nothing of the request goes in argv.
-// reviewModel() asks a Claude reviewer the same way, and a Codex reviewer through the normal opinion agent, its prompt in argv.
-// checkScreen() asks MIDSCENE_MODEL_NAME: a Claude model the same way, or a LiteLLM route by one chat completion to site.litellm.
+// Each Claude call gets a private 0700 work directory holding request.json and its images as local files. Nothing of the request goes in argv.
+// reviewModel() asks a Claude reviewer the same way, and a Codex reviewer directly through `codex exec --json` with the prompt on stdin.
+// checkScreen() asks MIDSCENE_MODEL_NAME: a Claude model directly, or a LiteLLM route by one chat completion to site.litellm.
 // opusCompletion() answers one chat completion request on Claude Opus 5.5 the same way as haiku().
 // checkExecution() asks MIDSCENE_MODEL_NAME, Opus 5.5 through opusCompletion() or a LiteLLM route, text only, whether a
 // deterministic run's passed steps match its plan.
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { appendFile, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { appendFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { z } from '@midscene/test';
+import * as Effect from 'effect/Effect';
 import type { Page } from 'playwright';
-import { hostVars, keptVars, limits, maybeText, noCache, routeOf, text, textOf, units, unitsOf } from '../console/rattle-supervise.ts';
+import { limits, maybeText, noCache, routeOf, text, textOf } from '../console/rattle-supervise.ts';
 import { callOp } from '../console/rattle-transport.ts';
 import { site } from '../console/site.ts';
-import { operations as redaction } from '../rattle/rules/06-redact/redact_wire/ts/codec.ts';
 import {
-  operations, type AgentAnswer, type Args, type Asker, type Image, type LiteAnswer, type RunFlaw, type ToolList, type VerdictText,
+  operations, type Args, type Asker, type Image, type LiteAnswer, type ToolList, type VerdictText,
 } from '../rattle/rules/08-supervise/supervise_wire/ts/codec.ts';
 import { operations as timeline } from '../rattle/rules/09-timeline/timeline_wire/ts/codec.ts';
+import {
+  cliProcessLayer, CliProcessLive, defaultExec, type Exec, runClaudeTurn, runCodexOpinion, runEffect, RunnerError, withPrivateDir,
+} from './model-runner.ts';
+
+export type { Exec, ProcessRequest } from './model-runner.ts';
 
 const OPS = {
   prepare_request: noCache(operations.prepare_request),
   reply_body: noCache(operations.reply_body),
   parse_reply: noCache(operations.parse_reply),
-  agent_env: noCache(operations.agent_env),
-  check_run: noCache(operations.check_run),
   route_model: noCache(operations.route_model),
   check_verdict: noCache(operations.check_verdict),
   lite_step: noCache(operations.lite_step),
@@ -39,25 +38,11 @@ const OPS = {
 const MODEL = 'claude-haiku-5-5';
 const OPUS = 'claude-opus-5-5';
 const RUNNER = 'claude';
-const AGENT = 'midscene-haiku';
-const AGENT_FILE = fileURLToPath(new URL('./midscene-haiku.yaml', import.meta.url));
-const CONFIG_LINKS = ['machine.yaml', 'models.yaml', 'runners', 'defaults.yaml'];
 
 export interface Message {
   content: string | null;
   tool_calls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>;
 }
-
-/** Runs `agent-run args` without a shell and returns its stdout; rejects on a non-zero exit. */
-export type Exec = (args: string[], options: { cwd: string; env: Record<string, string>; signal: AbortSignal }) => Promise<string>;
-
-// stderr is never quoted: agent-run may echo parts of the run there.
-const agentRun: Exec = (args, options) =>
-  new Promise((resolve, reject) => {
-    execFile('agent-run', args, { ...options, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }, (error, stdout) =>
-      error ? reject(new Error(`agent-run ${args[0]} failed (${error.code ?? error.name})`)) : resolve(stdout),
-    );
-  });
 
 function readJson(source: string): { value: unknown } | undefined {
   try {
@@ -97,7 +82,7 @@ interface Prepared {
   images: number;
 }
 
-/** The request as the agent reads it: messages, tools, tool_choice and response_format only, every image_url saved under `dir`. */
+/** The request as the model reads it: messages, tools, tool_choice and response_format only, every image_url saved under `dir`. */
 export async function prepare(request: Record<string, unknown>, dir: string): Promise<Prepared> {
   const { messages, tools, tool_choice, response_format } = request;
   const images: { bytes: Buffer; facts: Image; file: { type: 'image_file'; path: string } }[] = [];
@@ -153,8 +138,8 @@ const Reply = z.strictObject({
 });
 
 const MASK = '[REDACTED]';
-/** The part of an agent's text that is its reply, without the one fence tolerated around it. undefined when agent-run masked a
- * value: the text has a mask that the request did not have. */
+/** The part of a model's text that is its reply, without the one fence tolerated around it. undefined when a reply contains an
+ * unexpected mask that the request did not have. */
 function replyBody(reply: string, wasMasked: boolean): string | undefined {
   const whole = reply.trim();
   const bytes = Buffer.from(whole);
@@ -172,7 +157,7 @@ function argsOf(source: string): Args {
   return read.value !== null && typeof read.value === 'object' && !Array.isArray(read.value) ? 'Object' : 'NotObject';
 }
 
-/** The agent's final text as one assistant message, refused unless it keeps the request's tools and format. */
+/** The model's final text as one assistant message, refused unless it keeps the request's tools and format. */
 export function parseReply(reply: string, prepared: Pick<Prepared, 'toolNames' | 'jsonFormat'>): Message {
   // Nobody says here what the request held, so a mask is no reason to refuse; askClaude() refuses it first.
   return readReply(replyBody(reply, true) ?? '', prepared);
@@ -215,14 +200,6 @@ function readReply(body: string, prepared: Pick<Prepared, 'toolNames' | 'jsonFor
   }
 }
 
-// agent-run masks in its output the value of every field named like a secret, projectKey and issueKey included, so a tool call
-// would reach the app with "[REDACTED]" for a project. The agent reads and writes those names with a final "_", which is not masked.
-const hideNames = (source: string) => unitsOf(callOp(redaction.hide_names, units(source)));
-const showNames = (source: string) => unitsOf(callOp(redaction.show_names, units(source)));
-
-/** The only host variables agent-run sees: no MIDSCENE_*, TARGET_* or keys. */
-const hostEnv = () => keptVars(process.env, callOp(OPS.agent_env, hostVars(process.env)));
-
 /** Runs `body` with a signal that also fires when the time of an answer is over. */
 async function limited<T>(name: string, signal: AbortSignal, body: (limit: AbortSignal) => Promise<T>): Promise<T> {
   signal.throwIfAborted();
@@ -236,86 +213,50 @@ async function limited<T>(name: string, signal: AbortSignal, body: (limit: Abort
   }
 }
 
-/** Runs `body` in a private directory removed in every case, with the signal of limited(). */
-function inPrivateDir<T>(name: string, signal: AbortSignal, body: (root: string, limit: AbortSignal) => Promise<T>): Promise<T> {
-  return limited(name, signal, async (limit) => {
-    // mkdtemp makes it 0700; everything below is the caller's only.
-    const root = await mkdtemp(join(tmpdir(), 'midscene-haiku-'));
-    try {
-      return await body(root, limit);
-    } finally {
-      // rm removes the links, never what they point to.
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-}
-
 // History of real runs: ids only, never the request or the reply.
 async function logRun(entry: Record<string, string>) {
   const runDir = process.env.MIDSCENE_RUN_DIR;
   if (runDir) await appendFile(join(runDir, 'haiku.jsonl'), `${JSON.stringify(entry)}\n`, { mode: 0o600 });
 }
 
-const Run = z.object({ run_id: z.string(), runner: z.string(), model: z.string(), state: z.string(), result_text: z.string().optional() });
+const layerFor = (exec: Exec) => (exec === defaultExec ? CliProcessLive : cliProcessLayer(exec));
 
-/** One answer of agent-run: what the rule reads of it, the run when it is one, and why it is none. */
-function readRun(stdout: string): { facts: AgentAnswer; run?: z.infer<typeof Run>; error?: z.ZodError } {
-  const read = readJson(stdout);
-  if (!read) return { facts: { tag: 'NotJson' } };
-  const { data: run, error } = Run.safeParse(read.value);
-  if (!run) return { facts: { tag: 'Malformed' }, error };
-  const value = { run_id: text(run.run_id), runner: text(run.runner), model: text(run.model), state: text(run.state), has_text: Boolean(run.result_text) };
-  return { facts: { tag: 'Run', value }, run };
-}
-
-const badRun = (what: string, flaw: RunFlaw, error?: z.ZodError) => {
-  if (error) return invalid(what, error);
-  const bad = [flaw.bad_id && 'run_id invalid_format', flaw.bad_runner && 'runner invalid_value', flaw.bad_model && 'model invalid_value'];
-  return new Error(`${what} is invalid: ${bad.filter(Boolean).join(', ')}`);
-};
-
-/** `agent-run args` (a --wait-alive start), then attach to the same run_id; the rule checks both answers against `runner` and `model`. */
-async function runOnce(exec: Exec, args: string[], options: Parameters<Exec>[1], runner: string, model: string, name: string) {
-  const asked = { runner: text(runner), model: text(model) };
-  const alive = readRun(await exec(args, options));
-  const begun = callOp(OPS.check_run, { ...asked, alive: alive.facts, done: null });
-  if (begun.tag === 'AliveInvalid') throw badRun('agent-run --wait-alive output', begun.value, alive.error);
-  if (begun.tag !== 'Attach' || !alive.run) throw new Error('agent-run --wait-alive output is not JSON');
-  const { run_id } = alive.run;
-  const attach = `agent-run attach ${run_id}`;
-  const done = readRun(await exec(['attach', run_id, '--json', '--timeout', `${limits().attach_s}`], options));
-  const ended = callOp(OPS.check_run, { ...asked, alive: alive.facts, done: done.facts });
-  if (ended.tag === 'DoneInvalid') throw badRun(`${attach} output`, ended.value, done.error);
-  if (ended.tag === 'OtherRun') throw new Error(`${attach} answered for ${done.run?.run_id}`);
-  if (ended.tag === 'NoReply') throw new Error(`${name} run ${run_id} ended ${done.run?.state} without a reply`);
-  if (ended.tag !== 'Reply' || !done.run?.result_text) throw new Error(`${attach} output is not JSON`);
-  return { run_id, text: done.run.result_text };
-}
-
-/** One chat completion request answered by a Claude model through the midscene-haiku agent; `log` appends the run to MIDSCENE_RUN_DIR/haiku.jsonl. */
+/** One chat completion request answered by a Claude model directly via `claude`; `log` appends the run to MIDSCENE_RUN_DIR/haiku.jsonl. */
 async function askClaude(model: string, request: Record<string, unknown>, signal: AbortSignal, exec: Exec, log: boolean) {
   const name = model === MODEL ? 'haiku' : `reviewModel ${model}`;
-  return inPrivateDir(name, signal, async (root, limit) => {
-    const config = join(root, 'config');
-    const work = join(root, 'work');
-    await mkdir(join(config, 'agents'), { recursive: true, mode: 0o700 });
-    await mkdir(work, { mode: 0o700 });
-    const source = join(homedir(), '.config', 'agent-run2');
-    for (const link of CONFIG_LINKS) await symlink(join(source, link), join(config, link));
-    await symlink(AGENT_FILE, join(config, 'agents', `${AGENT}.yaml`));
-    const prepared = await prepare(request, work);
-    const file = join(work, 'request.json');
-    // Pretty, so Read can page it by lines; the counts let the agent check it read everything.
-    const sent = hideNames(JSON.stringify(prepared.body, null, 2));
-    await writeFile(file, sent, { mode: 0o600, flag: 'wx' });
-    const options = { cwd: work, env: { ...hostEnv(), AGENT_RUN_CONFIG_DIR: config }, signal: limit };
-    const task = `Answer the QA model request in ${file}: read all ${sent.split('\n').length} lines of it, with offset and limit when Read returns only part, and all ${prepared.images} image files it lists, then play the next assistant turn and reply with the one JSON message your instructions define.`;
-    const run = await runOnce(exec, [AGENT, task, '--model', model, '--cwd', work, '--timeout', `${limits().agent_s}`, '--wait-alive', '--json'], options, RUNNER, model, name);
-    if (log && exec === agentRun) await logRun({ run_id: run.run_id, model, runner: RUNNER });
-    const body = replyBody(run.text, sent.includes(MASK));
-    if (body === undefined) throw new Error(`agent-run masked a value in the reply of ${run.run_id}`);
-    return { reply: readReply(showNames(body), prepared), runId: run.run_id };
-  });
+  const program = withPrivateDir(name, signal, (work, limit) =>
+    Effect.gen(function* () {
+      const prepared = yield* Effect.tryPromise({
+        try: () => prepare(request, work),
+        catch: (error) => new RunnerError({ message: error instanceof Error ? error.message : String(error) }),
+      });
+      const file = join(work, 'request.json');
+      // Pretty, so Read can page it by lines; the counts let the model check it read everything.
+      const sent = JSON.stringify(prepared.body, null, 2);
+      yield* Effect.tryPromise({
+        try: () => writeFile(file, sent, { mode: 0o600, flag: 'wx' }),
+        catch: (error) => new RunnerError({ message: error instanceof Error ? error.message : String(error) }),
+      });
+      const task = `Answer the QA model request in ${file}: read all ${sent.split('\n').length} lines of it, with offset and limit when Read returns only part, and all ${prepared.images} image files it lists, then play the next assistant turn and reply with the one JSON message your instructions define.`;
+      const run = yield* runClaudeTurn({ model, task, cwd: work, name, signal: limit });
+      if (log && exec === defaultExec) {
+        yield* Effect.tryPromise({
+          try: () => logRun({ run_id: run.runId, model, runner: RUNNER }),
+          catch: (error) => new RunnerError({ message: error instanceof Error ? error.message : String(error) }),
+        });
+      }
+      const body = replyBody(run.text, sent.includes(MASK));
+      if (body === undefined) {
+        return yield* Effect.fail(new RunnerError({ message: `unexpected masked value in the reply of ${run.runId}` }));
+      }
+      const reply = yield* Effect.try({
+        try: () => readReply(body, prepared),
+        catch: (error) => new RunnerError({ message: error instanceof Error ? error.message : String(error) }),
+      });
+      return { reply, runId: run.runId };
+    }),
+  );
+  return runEffect(program.pipe(Effect.provide(layerFor(exec))));
 }
 
 /** Who answers a question about `model`, and the model that is asked: the rule names one when none is given. */
@@ -324,21 +265,21 @@ function routed(asker: Asker, model: string | undefined, images = 0) {
   return { model: textOf(answer.model), way: answer.way };
 }
 
-/** One chat completion request answered by Claude Haiku 5.5 through agent-run; throws on any run or reply it cannot trust. */
-export async function haiku(request: Record<string, unknown>, signal: AbortSignal, exec: Exec = agentRun): Promise<Message> {
+/** One chat completion request answered by Claude Haiku 5.5 directly via `claude`; throws on any run or reply it cannot trust. */
+export async function haiku(request: Record<string, unknown>, signal: AbortSignal, exec: Exec = defaultExec): Promise<Message> {
   return (await askClaude(MODEL, request, signal, exec, true)).reply;
 }
 
-/** One chat completion request answered by Claude Opus 5.5 through agent-run, tool calls included; refused unless agent-run routes it to claude. */
-export async function opusCompletion(request: Record<string, unknown>, signal: AbortSignal, exec: Exec = agentRun): Promise<Message> {
+/** One chat completion request answered by Claude Opus 5.5 directly via `claude`, tool calls included; refused unless models.json routes it to claude. */
+export async function opusCompletion(request: Record<string, unknown>, signal: AbortSignal, exec: Exec = defaultExec): Promise<Message> {
   const { model, way } = routed('Completion', OPUS);
   if (way !== 'Claude') throw new Error(`opusCompletion: ${OPUS} is not routed to ${RUNNER}`);
   return (await askClaude(model, request, signal, exec, true)).reply;
 }
 
 /**
- * A review by a Claude reviewer (prompt and data:image URLs, JSON content asked) or by a Codex reviewer (text only, through the
- * opinion agent of ~/.config/agent-run2, the prompt in argv), as reviewerRunner routes `model`; traceId is the agent-run run_id.
+ * A review by a Claude reviewer (prompt and data:image URLs, JSON content asked) or by a Codex reviewer (text only, through
+ * `codex exec --json` with the prompt on stdin), as reviewerRunner routes `model`; traceId is the CLI session/thread UUID.
  * Throws on any model it does not route and on any run or reply it cannot trust.
  */
 export async function reviewModel(
@@ -346,7 +287,7 @@ export async function reviewModel(
   prompt: string,
   images: string[],
   signal: AbortSignal,
-  exec: Exec = agentRun,
+  exec: Exec = defaultExec,
 ): Promise<{ text: string; traceId: string }> {
   const name = `reviewModel ${model}`;
   const { way } = routed('Review', model, images.length);
@@ -358,11 +299,13 @@ export async function reviewModel(
   }
   if (way === 'TextOnly') throw new Error(`${name} reads text only, got ${images.length} images`);
   if (way !== 'Codex') throw new Error(`${name}: unknown model`);
-  return inPrivateDir(name, signal, async (work, limit) => {
-    const args = ['opinion', prompt, '--model', model, '--cwd', work, '--timeout', `${limits().agent_s}`, '--wait-alive', '--json'];
-    const run = await runOnce(exec, args, { cwd: work, env: hostEnv(), signal: limit }, 'codex', model, name);
-    return { text: run.text, traceId: run.run_id };
-  });
+  const program = withPrivateDir(name, signal, (work, limit) =>
+    Effect.map(
+      runCodexOpinion({ model, prompt, cwd: work, name, signal: limit }),
+      (run) => ({ text: run.text, traceId: run.runId }),
+    ),
+  );
+  return runEffect(program.pipe(Effect.provide(layerFor(exec))));
 }
 
 const CHECK_PROMPT = `You check one screenshot of the web app under test, which runs on fake test data, for a fatal error in its active area: the main panel or the open dialog.
@@ -455,9 +398,9 @@ async function askLiteLLM(model: string, request: Record<string, unknown>, name:
 
 /**
  * Throws unless MIDSCENE_MODEL_NAME (default Haiku) finds no fatal error in the active area of the page's current screenshot.
- * A Claude model answers through agent-run, a LiteLLM route through `fetcher`; any other model is refused before the screenshot.
+ * A Claude model answers directly through `claude`, a LiteLLM route through `fetcher`; any other model is refused before the screenshot.
  */
-export async function checkScreen(page: Page, name: string, signal: AbortSignal, exec: Exec = agentRun, fetcher: typeof fetch = fetch): Promise<void> {
+export async function checkScreen(page: Page, name: string, signal: AbortSignal, exec: Exec = defaultExec, fetcher: typeof fetch = fetch): Promise<void> {
   signal.throwIfAborted();
   const { model, way } = routed('Screen', process.env.MIDSCENE_MODEL_NAME);
   if (way !== 'Claude' && way !== 'Litellm') throw new Error(`checkScreen ${name}: ${model} is neither a Claude model nor a LiteLLM route`);
@@ -508,7 +451,7 @@ export async function checkExecution(
   observed: Observations,
   signal: AbortSignal,
   fetcher: typeof fetch = fetch,
-  exec: Exec = agentRun,
+  exec: Exec = defaultExec,
 ): Promise<string> {
   signal.throwIfAborted();
   const { model, way } = routed('Execution', process.env.MIDSCENE_MODEL_NAME);

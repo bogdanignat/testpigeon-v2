@@ -1,4 +1,4 @@
-// opusClient offline: an injected completion in place of Opus, no network, no agent-run; the last test drives a real
+// opusClient offline: an injected completion in place of Opus, no network, no CLI; the last test drives a real
 // PlaywrightAgent on a local headless Chromium page through the SDK's own chat completion call.
 //   MSQA_OFFLINE=1 node --import tsx --test nodes/opus-client.test.ts
 import assert from 'node:assert/strict';

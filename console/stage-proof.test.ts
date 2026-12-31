@@ -68,7 +68,7 @@ test('an execution proof refuses a summary that names another model', () => {
   assert.equal(readStageProof(dir, { model, hash }, model).model, model);
 });
 
-// opusClient answers Midscene through agent-run without usage: the summary counts no call, haiku.jsonl holds the runs.
+// opusClient answers Midscene through the Claude CLI runner without usage: the summary counts no call, haiku.jsonl holds the runs.
 const OPUS = 'claude-opus-5-5';
 const OPUS_RUN = `${JSON.stringify({ run_id: '0b6f8c3e-5d2a-4f1b-9c7e-1a2b3c4d5e6f', model: OPUS, runner: 'claude' })}\n`;
 function agentRunDir(): string {

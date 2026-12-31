@@ -66,7 +66,7 @@ async function proveStage(root: string, dir: string, casePath: string) {
     }[proven]);
   }
   const proof = await proofOf(proven.kind);
-  // Each call, or the one execution check, needs an agent-run run of its own.
+  // Each call, or the one execution check, needs a Claude run of its own.
   if (proven.needsAgentRuns) checkClaudeRuns(dir, model, proven.calls);
   await writeFile(join(dir, 'stage-proof.json'), JSON.stringify(proof), { flag: 'wx', mode: 0o600 });
 
