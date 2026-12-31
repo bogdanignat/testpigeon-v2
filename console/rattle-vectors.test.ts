@@ -112,9 +112,8 @@ const RULES: Record<keyof typeof COUNTS, (...input: any[]) => unknown> = {
   isLiteModel, isFlowModel, eligibleModels, executionModel, acceptedDecision, modelStage, nextStage, stageModel,
   readRoutes: (...ids: string[]) => {
     const dir = join(root, 'routes');
-    mkdirSync(join(dir, 'runners'), { recursive: true });
-    writeFileSync(join(dir, 'models.yaml'), JSON.stringify({ route: Object.fromEntries(ids.map((id) => [id, 'claude'])) }));
-    writeFileSync(join(dir, 'runners/claude.yaml'), JSON.stringify({ models: { allow: ids } }));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'models.json'), JSON.stringify({ routes: Object.fromEntries(ids.map((id) => [id, 'claude'])) }));
     return [...readRoutes(dir).keys()];
   },
   readStageProof: (files, expected, summary) => inRun(files, (dir) => readStageProof(dir, expected, summary)),

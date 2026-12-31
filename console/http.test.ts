@@ -1249,7 +1249,7 @@ test('POST /settings saves the global run model with the reviewers; an omitted r
 
 test('POST /settings refuses a global model native cases cannot run, mode without its reviewers, repeats and the adapter', async t => {
   const { post, state, store } = setup(t);
-  // An agent-run model the console offers for cases/e2e/ only, and Opus 5.5, which native cases also take.
+  // A Claude CLI model the console offers for cases/e2e/ only, and Opus 5.5, which native cases also take.
   state.models.push('claude-sonnet-5-5', 'claude-opus-5-5');
   store.setDefaults('model-1', ['fable']);
   const refusals: [string, number, string[][], Record<string, string>?][] = [
@@ -1320,7 +1320,7 @@ test('case settings refuse invalid forms, the adapter and its token, and change 
     ['two modes', 400, caseForm({ mode: ['on', 'on'] })],
     ['two run models', 400, caseForm({ runModel: ['model-1', 'model-1'] })],
     ['run model the console does not offer', 400, caseForm({ runModel: 'model-9' })],
-    ['agent-run model on a native case', 400, caseForm({ runModel: 'claude-sonnet-5-5' })],
+    ['Claude CLI model on a native case', 400, caseForm({ runModel: 'claude-sonnet-5-5' })],
     ['keep placeholder sent as a model', 400, caseForm({ runModel: '@keep' })],
     ['evaluation', 400, caseForm({ casePath: 'cases/eval/a.yaml' })],
     ['broken case', 400, caseForm({ casePath: 'cases/broken.yaml' })],

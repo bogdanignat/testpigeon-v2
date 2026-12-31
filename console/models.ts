@@ -1,13 +1,12 @@
 // The models the console offers and which case may run with which. Browser runs: supported LiteLLM models, listed by the
-// gateway at start, and for cases/e2e/ also the Claude models agent-run routes. Reviews: the Claude and Codex models of
-// ~/.config/agent-run2 (models.yaml route, kept only where runners/<runner>.yaml allows the id). Offline: fixed fixtures.
+// gateway at start, and for cases/e2e/ also the configured Claude models. Reviews: the Claude and Codex models of
+// ~/.config/testpigeon2/models.json. Offline: fixed fixtures.
 // The rules over these ids are in rattle/rules/01-calificare/tp2_model. Imports only site.ts and rattle.ts: store.ts and
 // a pack's port guard import this file.
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import * as Schema from 'effect/Schema';
-import { parse } from 'yaml';
 import { askCases, askModels, askOffers, type Offer } from './rattle.ts';
 import { keyPath, site } from './site.ts';
 
@@ -31,41 +30,35 @@ const FIXTURE_ROUTES = new Map<string, Runner>([
 ]);
 const FIXTURE_LITE = ['sub/glm-5.3-flash', LUNA];
 
-const decodeRoute = Schema.decodeUnknownSync(Schema.Struct({ route: Schema.Record(Schema.String, Schema.String) }));
-const decodeAllow = Schema.decodeUnknownSync(Schema.Struct({ models: Schema.Struct({ allow: Schema.Array(Schema.String) }) }));
+const decodeModelsConfig = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ routes: Schema.Record(Schema.String, Schema.Literals(['claude', 'codex'])) })),
+);
 const decodeList = Schema.decodeUnknownSync(Schema.Struct({ data: Schema.Array(Schema.Struct({ id: Schema.String })) }));
 
-/** The claude and codex ids of dir/models.yaml's route that dir/runners/<runner>.yaml also allows, in route order.
+/** The claude and codex ids of dir/models.json, in config order.
  * A missing file allows nothing; an invalid one throws. */
 export function readRoutes(dir: string): Map<string, Runner> {
-  const read = (file: string): unknown => (existsSync(join(dir, file)) ? parse(readFileSync(join(dir, file), 'utf8')) : undefined);
-  const allowed = (runner: Runner) => {
-    const doc = read(`runners/${runner}.yaml`);
-    return new Set(doc === undefined ? [] : decodeAllow(doc).models.allow);
-  };
-  const models = read('models.yaml');
-  if (models === undefined) return new Map();
-  const allow = { claude: allowed('claude'), codex: allowed('codex') };
-  const routes = Object.entries(decodeRoute(models).route).filter((entry): entry is [string, Runner] =>
-    (entry[1] === 'claude' || entry[1] === 'codex') && allow[entry[1]].has(entry[0]));
-  // Agent-run ids reach argv and HTML, so only safe ones stay.
+  const file = join(dir, 'models.json');
+  if (!existsSync(file)) return new Map();
+  const routes = Object.entries(decodeModelsConfig(readFileSync(file, 'utf8')).routes);
+  // Model ids reach CLI arguments and HTML, so only safe ones stay.
   const facts = askModels(routes.map(([id, runner]) => ({ id, claude: runner === 'claude' })));
   return new Map(routes.filter((_, index) => facts[index].safe));
 }
 
-const ROUTES = offline ? FIXTURE_ROUTES : readRoutes(join(homedir(), '.config/agent-run2'));
+const ROUTES = offline ? FIXTURE_ROUTES : readRoutes(join(homedir(), '.config/testpigeon2'));
 
-/** The reviewers a run can ask: configured Claude and Codex models, in models.yaml order. */
+/** The reviewers a run can ask: configured Claude and Codex models, in models.json order. */
 export const REVIEW_MODELS: string[] = [...ROUTES.keys()];
 export const isReviewModel = (model: unknown): model is string => typeof model === 'string' && ROUTES.has(model);
-/** The agent-run runner the model's run must report. */
+/** The CLI runner the model's run must report. */
 export const reviewerRunner = (id: string): Runner | undefined => ROUTES.get(id);
 /** Only Claude reviewers see the run's screenshots. */
 export const hasImages = (id: string) => ROUTES.get(id) === 'claude';
 const factsOf = (id: string) => askModels([{ id, claude: hasImages(id) }])[0];
 /** A LiteLLM model Midscene drives by screenshot. */
 export const isLiteModel = (id: string) => factsOf(id).lite;
-/** A model a cases/e2e/ flow may run with: configured Claude, through agent-run, or supported LiteLLM. */
+/** A model a cases/e2e/ flow may run with: configured Claude, through the local CLI runner, or supported LiteLLM. */
 export const isFlowModel = (id: unknown) => typeof id === 'string' && factsOf(id).flow;
 
 /** 'claude-opus-5-5' is Claude Opus 5.5, 'gpt-6-astra' GPT-6 Astra, 'sub/glm-5.3-flash' GLM 5.3 Flash. */

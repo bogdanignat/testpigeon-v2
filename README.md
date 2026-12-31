@@ -37,6 +37,11 @@ Open <http://127.0.0.1:7419/cases> and press **Rulează** (run) on the demo case
 
 One console coordinates one state directory. A second start on the same directory fails on the lock. Give every console its own `MSQA_DIR` and `MSQA_PORT`.
 
+Local configuration files under `~/.config/testpigeon2/`:
+
+- `site.json` — local target and console URLs (see [site.example.json](site.example.json)).
+- `models.json` — direct CLI model routes mapping each model id to `"claude"` or `"codex"` (see [models.example.json](models.example.json)). Models routed here are executed directly via the `claude` and `codex` CLIs on `PATH`; if `models.json` is absent, no CLI models are offered.
+
 ## Scenario packs
 
 Scenarios live in a pack, separate from the engine. The standalone demo pack is `packs/demo`. A pack is a directory with:

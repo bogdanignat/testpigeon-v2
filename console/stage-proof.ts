@@ -36,7 +36,7 @@ const Shape = Schema.Struct({
 export type StageProof = typeof Shape.Type;
 const decode = Schema.decodeUnknownOption(Schema.fromJsonString(Shape));
 
-// The agent-run log as child.ts left it: runDir/haiku.jsonl, a regular file.
+// The Claude/LiteLLM run log as child.ts left it: runDir/haiku.jsonl, a regular file.
 function runLogSha256(runDir: string): string {
   const file = join(runDir, 'haiku.jsonl');
   if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) throw new Error('haiku.jsonl missing');

@@ -38,7 +38,7 @@ test('LiteLLM models keep their family on the gateway, Claude gets an endpoint t
   }
   assert.match(env('sub/glm-5.3-flash').MIDSCENE_MODEL_BASE_URL, /:4000\/v1$/);
   assert.equal(env('sub/glm-5.3-flash').MIDSCENE_MODEL_FAMILY, 'glm-v');
-  // Claude, fable included, answers only through agent-run; no bridge, no fallback to another endpoint.
+  // Claude, fable included, answers only through the direct Claude CLI runner; no bridge, no fallback to another endpoint.
   for (const model of ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'fable']) {
     assert.equal(env(model).MIDSCENE_MODEL_BASE_URL, 'http://127.0.0.1:0/v1');
     assert.equal(env(model).MIDSCENE_MODEL_FAMILY, 'glm-v');
@@ -163,7 +163,7 @@ test('execute lets claude-opus-5-5 run a native case at stage large only, and no
 test('stageMarker turns a refused stage proof into a fixed marker and a code, never the error text', () => {
   const RUN = '0b6f8c3e-5d2a-4f1b-9c7e-1a2b3c4d5e6f';
   const cases: [string, string][] = [
-    // checkExecution on a LiteLLM route, as the deterministic Astra runs reached it, or on Opus through agent-run.
+    // checkExecution on a LiteLLM route, as the deterministic Astra runs reached it, or on Opus through the direct Claude CLI runner.
     ['checkExecution: the model refused the run: SECRET step 4 took no time, model invalid_value', 'model-refused'],
     ['checkExecution: no pass, the verdict is invalid: reason invalid_type', 'invalid-reply'],
     ['checkExecution verdict is not JSON', 'invalid-reply'],
@@ -177,17 +177,17 @@ test('stageMarker turns a refused stage proof into a fixed marker and a code, ne
     ['checkExecution: LiteLLM answered for another model', 'wrong-model'],
     ['checkExecution: claude-opus-5-5 is not a LiteLLM route', 'wrong-model'],
     ['checkExecution: fable is neither claude-opus-5-5 nor a LiteLLM route', 'wrong-model'],
-    [`agent-run attach ${RUN} output is invalid: model invalid_value`, 'wrong-model'],
-    ['agent-run --wait-alive output is invalid: runner invalid_value', 'wrong-model'],
+    [`claude result ${RUN} output is invalid: model invalid_value`, 'wrong-model'],
+    ['claude start output is invalid: runner invalid_value', 'wrong-model'],
     ['the Midscene calls were not all on claude-opus-5-5', 'wrong-model'],
     ['haiku.jsonl names another model than claude-opus-5-5', 'wrong-model'],
-    ['agent-run midscene-haiku failed (1)', 'agent-run-failed'],
-    [`agent-run attach ${RUN} output is not JSON`, 'agent-run-failed'],
+    ['claude failed without a reply (1)', 'agent-run-failed'],
+    [`claude result ${RUN} output is not JSON without a reply`, 'agent-run-failed'],
     [`checkExecution run ${RUN} ended failed without a reply`, 'agent-run-failed'],
     ['checkExecution gave no answer within 210 s', 'no-answer'],
     ['haiku.jsonl missing', 'missing-proof'],
     ['haiku.jsonl has a line that proves no run', 'missing-proof'],
-    ['haiku.jsonl has 1 agent-run runs of claude-opus-5-5 for 3 calls', 'missing-proof'],
+    ['haiku.jsonl has 1 Claude runs of claude-opus-5-5 for 3 calls', 'missing-proof'],
     ['checkExecution: 3 observed steps for 4 planned', 'step-mismatch'],
     ['checkExecution: step 2 is not the planned app.signIn', 'step-mismatch'],
     ['checkExecution: step 2 did not pass', 'step-mismatch'],
@@ -201,7 +201,7 @@ test('stageMarker turns a refused stage proof into a fixed marker and a code, ne
   assert.equal(stageMarker('SECRET'), 'MSQA_STAGE_REFUSED error');
 });
 
-test('checkClaudeRuns wants its own agent-run run of exactly the model for each call in haiku.jsonl and refuses any other line', (t) => {
+test('checkClaudeRuns wants its own Claude run of exactly the model for each call in haiku.jsonl and refuses any other line', (t) => {
   const runDir = tempDir(t);
   const file = join(runDir, 'haiku.jsonl');
   const OPUS = 'claude-opus-5-5';
@@ -213,10 +213,10 @@ test('checkClaudeRuns wants its own agent-run run of exactly the model for each 
   // No Midscene call: the execution check is still one run.
   checkClaudeRuns(runDir, OPUS, 0);
   checkClaudeRuns(runDir, OPUS, 1);
-  assert.throws(() => checkClaudeRuns(runDir, OPUS, 2), /has 1 agent-run runs of claude-opus-5-5 for 2 calls/);
+  assert.throws(() => checkClaudeRuns(runDir, OPUS, 2), /has 1 Claude runs of claude-opus-5-5 for 2 calls/);
   // The same run logged twice is one run.
   writeFileSync(file, `${claude(A)}\n${claude(A)}\n`);
-  assert.throws(() => checkClaudeRuns(runDir, OPUS, 2), /has 1 agent-run runs/);
+  assert.throws(() => checkClaudeRuns(runDir, OPUS, 2), /has 1 Claude runs/);
   writeFileSync(file, `${claude(A)}\n${claude(B)}\n`);
   checkClaudeRuns(runDir, OPUS, 2);
   // Any line of another model or an unprovable line beside a good one refuses the run.
@@ -304,7 +304,7 @@ test('a staged Opus run gets the dummy key and an endpoint that never answers, a
   // The deterministic Astra runs: log present, proof missing; now the error says why, with nothing of the raw stderr.
   const cases: [string, string, string][] = [
     ['s2', 'checkExecution: the model refused the run: SECRET\nMSQA_STAGE_REFUSED model-refused\n', 'child.ts: the model refused the run'],
-    ['s3', 'MSQA_STAGE_REFUSED agent-run-failed\nMSQA_STAGE_REFUSED missing-proof\n', 'child.ts: haiku.jsonl lacks an agent-run run of the model for each call'],
+    ['s3', 'MSQA_STAGE_REFUSED agent-run-failed\nMSQA_STAGE_REFUSED missing-proof\n', 'child.ts: haiku.jsonl lacks a Claude run of the model for each call'],
     ['s4', 'SECRET raw stack\n', 'child exited with 1 and gave no stage reason'],
     ['s5', 'MSQA_STAGE_REFUSED secret-code\n', 'child exited with 1 and gave no stage reason'],
   ];
